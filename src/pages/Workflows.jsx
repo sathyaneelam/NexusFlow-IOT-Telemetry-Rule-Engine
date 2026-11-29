@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -9,39 +10,49 @@ import {
   Activity,
 } from "lucide-react";
 
-const workflows = [
-  {
-    name: "Temperature threshold",
-    description: "Monitor boiler temperature and trigger alerts",
-    device: "Boiler Unit A",
-    status: "Active",
-    updated: "2 minutes ago",
-  },
-  {
-    name: "Vibration monitoring",
-    description: "Detect abnormal motor vibration levels",
-    device: "Motor Unit B",
-    status: "Active",
-    updated: "15 minutes ago",
-  },
-  {
-    name: "Pressure regulation",
-    description: "Monitor cooling system pressure",
-    device: "Cooling System",
-    status: "Paused",
-    updated: "1 hour ago",
-  },
-  {
-    name: "Humidity monitoring",
-    description: "Track humidity in the storage facility",
-    device: "Storage Facility",
-    status: "Active",
-    updated: "Yesterday",
-  },
-];
+import { deleteWorkflow, getWorkflows } from "../utils/workflows";
 
 function Workflows() {
   const navigate = useNavigate();
+  const [workflows, setWorkflows] = useState(getWorkflows);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+
+  const filteredWorkflows = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+
+    if (!term) return workflows;
+
+    return workflows.filter((item) =>
+      `${item.name} ${item.description || ""}`
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [workflows, searchTerm]);
+
+  const activeCount = workflows.filter(
+    (item) => item.status === "Active"
+  ).length;
+
+  const pausedCount = workflows.filter(
+    (item) => item.status === "Paused"
+  ).length;
+
+  const formatUpdated = (date) => {
+    if (!date) return "Recently";
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) return "Recently";
+
+    return parsedDate.toLocaleString();
+  };
+
+  const handleDelete = (id) => {
+    if (!window.confirm("Delete this workflow?")) return;
+
+    setWorkflows(deleteWorkflow(id));
+  };
 
   return (
     <div className="page-content">
@@ -52,7 +63,10 @@ function Workflows() {
           <p>Create, manage and monitor your industrial automation rules.</p>
         </div>
 
-        <button className="primary-button" onClick={() => navigate("/workflows/builder")}>
+        <button
+          className="primary-button"
+          onClick={() => navigate("/workflows/builder")}
+        >
           <Plus size={16} />
           Create workflow
         </button>
@@ -64,8 +78,8 @@ function Workflows() {
             <span>Total workflows</span>
             <Workflow size={18} />
           </div>
-          <div className="stat-value">08</div>
-          <div className="stat-note">Across your workspace</div>
+          <div className="stat-value">{workflows.length}</div>
+          <div className="stat-note">Saved in this browser</div>
         </div>
 
         <div className="stat-card">
@@ -73,8 +87,8 @@ function Workflows() {
             <span>Active workflows</span>
             <Activity size={18} />
           </div>
-          <div className="stat-value">06</div>
-          <div className="stat-note">Currently running</div>
+          <div className="stat-value">{activeCount}</div>
+          <div className="stat-note">Marked as active</div>
         </div>
 
         <div className="stat-card">
@@ -82,8 +96,8 @@ function Workflows() {
             <span>Paused workflows</span>
             <Clock size={18} />
           </div>
-          <div className="stat-value">02</div>
-          <div className="stat-note">Not currently executing</div>
+          <div className="stat-value">{pausedCount}</div>
+          <div className="stat-note">Marked as paused</div>
         </div>
 
         <div className="stat-card">
@@ -91,8 +105,8 @@ function Workflows() {
             <span>Executions today</span>
             <Activity size={18} />
           </div>
-          <div className="stat-value">1,284</div>
-          <div className="stat-note">Across all workflows</div>
+          <div className="stat-value">—</div>
+          <div className="stat-note">Execution tracking not connected</div>
         </div>
       </section>
 
@@ -104,11 +118,31 @@ function Workflows() {
             <p>Manage your configured automation rules</p>
           </div>
 
-          <button className="select-button">
+          <button
+            className="select-button"
+            onClick={() => {
+              setSearchOpen((open) => !open);
+              setSearchTerm("");
+            }}
+          >
             <Search size={15} />
             Search workflows
           </button>
         </div>
+
+        {searchOpen && (
+          <div style={{ padding: "0 20px 16px" }}>
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search by workflow name..."
+              aria-label="Search workflows"
+              style={{ width: "100%", maxWidth: "360px" }}
+              autoFocus
+            />
+          </div>
+        )}
 
         <div className="table-wrap">
           <table>
@@ -123,40 +157,80 @@ function Workflows() {
             </thead>
 
             <tbody>
-              {workflows.map((item) => (
-                <tr key={item.name}>
-                  <td>
-                    <div className="sensor-name">
-                      <div className="sensor-icon">
-                        <Workflow size={16} />
+              {filteredWorkflows.map((item) => {
+                const device = item.nodes
+                  ?.filter((node) => node.type === "sensor")
+                  .map((node) => node.data?.device)
+                  .filter(Boolean)
+                  .join(", ");
+
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="sensor-name">
+                        <div className="sensor-icon">
+                          <Workflow size={16} />
+                        </div>
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(`/workflows/builder?id=${item.id}`)
+                            }
+                            style={{
+                              border: 0,
+                              padding: 0,
+                              background: "none",
+                              cursor: "pointer",
+                              fontWeight: 600,
+                              textAlign: "left",
+                            }}
+                          >
+                            {item.name}
+                          </button>
+                          <small>{item.description || "Automation workflow"}</small>
+                        </div>
                       </div>
-                      <div>
-                        <strong>{item.name}</strong>
-                        <small>{item.description}</small>
-                      </div>
-                    </div>
-                  </td>
+                    </td>
 
-                  <td className="location-cell">{item.device}</td>
+                    <td className="location-cell">{device || "—"}</td>
 
-                  <td>
-                    <span
-                      className={`device-status ${item.status.toLowerCase()}`}
-                    >
-                      <span />
-                      {item.status}
-                    </span>
-                  </td>
+                    <td>
+                      <span
+                        className={`device-status ${(item.status || "Draft").toLowerCase()}`}
+                      >
+                        <span />
+                        {item.status || "Draft"}
+                      </span>
+                    </td>
 
-                  <td className="location-cell">{item.updated}</td>
+                    <td className="location-cell">
+                      {formatUpdated(item.updatedAt)}
+                    </td>
 
-                  <td>
-                    <button className="more-button" aria-label="More options">
-                      <MoreHorizontal size={18} />
-                    </button>
+                    <td>
+                      <button
+                        className="more-button"
+                        aria-label={`Delete ${item.name}`}
+                        title="Delete workflow"
+                        onClick={() => handleDelete(item.id)}
+                      >
+                        <MoreHorizontal size={18} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {filteredWorkflows.length === 0 && (
+                <tr>
+                  <td colSpan="5" style={{ textAlign: "center", padding: "32px" }}>
+                    {workflows.length === 0
+                      ? "No saved workflows yet. Create your first workflow to get started."
+                      : "No workflows match your search."}
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>

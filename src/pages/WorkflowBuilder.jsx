@@ -14,7 +14,8 @@ import {
 
 import "@xyflow/react/dist/style.css";
 import "../WorkflowBuilder.css";
-import { saveWorkflow } from "../utils/workflows";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { getWorkflows, saveWorkflow } from "../utils/workflows";
 
 function SensorNode({ data }) {
   return (
@@ -92,24 +93,45 @@ const initialEdges = [
 ];
 
 function WorkflowBuilder() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedWorkflowId = searchParams.get("id");
+  const existingWorkflow = requestedWorkflowId
+    ? getWorkflows().find((workflow) => workflow.id === requestedWorkflowId)
+    : null;
+
+  const readDraft = (key, fallback) => {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "null") || fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
   const [nodes, setNodes, onNodesChange] = useNodesState(
-  JSON.parse(localStorage.getItem("nexusflow-workflow-nodes") || "null") || initialNodes
-);
+    existingWorkflow?.nodes || readDraft("nexusflow-workflow-nodes", initialNodes)
+  );
 
-const [edges, setEdges, onEdgesChange] = useEdgesState(
-  JSON.parse(localStorage.getItem("nexusflow-workflow-edges") || "null") || initialEdges
-);
-useEffect(() => {
-  localStorage.setItem("nexusflow-workflow-nodes", JSON.stringify(nodes));
-}, [nodes]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(
+    existingWorkflow?.edges || readDraft("nexusflow-workflow-edges", initialEdges)
+  );
 
-useEffect(() => {
-  localStorage.setItem("nexusflow-workflow-edges", JSON.stringify(edges));
-}, [edges]);
-  const [workflowName, setWorkflowName] = useState("New Automation");
+  useEffect(() => {
+    localStorage.setItem("nexusflow-workflow-nodes", JSON.stringify(nodes));
+  }, [nodes]);
+
+  useEffect(() => {
+    localStorage.setItem("nexusflow-workflow-edges", JSON.stringify(edges));
+  }, [edges]);
+
+  const [workflowName, setWorkflowName] = useState(
+    existingWorkflow?.name || "New Automation"
+  );
   const [selectedNodeId, setSelectedNodeId] = useState(null);
-  const [workflowId, setWorkflowId] = useState(null);
-  const [saveStatus, setSaveStatus] = useState("Draft");
+  const [workflowId, setWorkflowId] = useState(existingWorkflow?.id || null);
+  const [saveStatus, setSaveStatus] = useState(
+    existingWorkflow ? "Saved" : "Draft"
+  );
 
 
 
@@ -148,6 +170,7 @@ useEffect(() => {
 
     setWorkflowId(saved.id);
     setSaveStatus("Saved");
+    navigate(`/workflows/builder?id=${saved.id}`, { replace: true });
   };
 
   const onConnect = useCallback(
