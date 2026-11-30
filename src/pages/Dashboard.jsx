@@ -1,4 +1,6 @@
 import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { getWorkflows } from "../utils/workflows";
 
 import {
   Activity,
@@ -59,27 +61,44 @@ function StatCard({ label, value, note, icon: Icon, warning }) {
   );
 }
 
-function WorkflowItem({ name, detail }) {
+function WorkflowItem({ name, detail, status, onClick }) {
   return (
-    <div className="workflow-item">
+    <div
+      className="workflow-item"
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick();
+        }
+      }}
+      style={{ cursor: "pointer" }}
+    >
       <div className="workflow-icon"><Zap size={16} /></div>
       <div className="workflow-info">
         <strong>{name}</strong>
         <small>{detail}</small>
       </div>
-      <span className="running-status"><span />Active</span>
+      <span className="running-status"><span />{status}</span>
     </div>
   );
 }
 
 function Dashboard() {
   const navigate = useNavigate();
+  const [workflows] = useState(getWorkflows);
+  const activeWorkflows = workflows.filter(
+    (workflow) => workflow.status === "Active"
+  ).length;
+  const recentWorkflows = workflows.slice(0, 4);
 
   return (
     <div className="page-content">
       <section className="page-heading">
         <div>
-          <div className="eyebrow">FRIDAY, NOVEMBER 20, 2026</div>
+          <div className="eyebrow">SYSTEM OVERVIEW</div>
           <h1>Overview</h1>
           <p>Monitor your industrial operations and system performance.</p>
         </div>
@@ -91,7 +110,7 @@ function Dashboard() {
 
       <section className="stats-grid">
         <StatCard label="Connected sensors" value="24" note="Across 4 production units" icon={Radio} />
-        <StatCard label="Active workflows" value="08" note="All workflows running" icon={Workflow} />
+        <StatCard label="Active workflows" value={String(activeWorkflows).padStart(2, "0")} note="Saved active workflows" icon={Workflow} />
         <StatCard label="Events processed" value="12,840" note="+8.2% from yesterday" icon={Activity} />
         <StatCard label="Active alerts" value="02" note="1 requires attention" icon={Bell} warning />
       </section>
@@ -153,13 +172,26 @@ function Dashboard() {
           </div>
 
           <div className="workflow-list">
-            <WorkflowItem name="Temperature threshold" detail="Boiler Unit A" />
-            <WorkflowItem name="Vibration monitoring" detail="Motor Unit B" />
-            <WorkflowItem name="Pressure regulation" detail="Cooling System" />
-            <WorkflowItem name="Humidity monitoring" detail="Storage Facility" />
+            {recentWorkflows.length > 0 ? (
+              recentWorkflows.map((workflow) => (
+                <WorkflowItem
+                  key={workflow.id}
+                  name={workflow.name}
+                  detail={workflow.description || "Automation workflow"}
+                  status={workflow.status || "Draft"}
+                  onClick={() =>
+                    navigate(`/workflows/builder?id=${workflow.id}`)
+                  }
+                />
+              ))
+            ) : (
+              <p style={{ padding: "20px", color: "#92968F" }}>
+                No saved workflows yet. Create your first workflow to see it here.
+              </p>
+            )}
           </div>
 
-          <button className="text-link" onClick={() => window.location.assign("/workflows")}>
+          <button className="text-link" onClick={() => navigate("/workflows")}>
             View all workflows <ArrowRight size={15} />
           </button>
         </div>
