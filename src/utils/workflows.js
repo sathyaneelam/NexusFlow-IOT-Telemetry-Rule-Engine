@@ -42,3 +42,18 @@ export function deleteWorkflow(id) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
   return workflows;
 }
+export function updateWorkflowStatus(id, status) {
+  const workflows = getWorkflows().map((workflow) =>
+    workflow.id === id
+      ? {
+          ...workflow,
+          status,
+          updatedAt: new Date().toISOString(),
+        }
+      : workflow
+  );
+
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
+
+  return workflows;
+}

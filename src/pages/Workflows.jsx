@@ -9,14 +9,23 @@ import {
   Clock,
   Activity,
 } from "lucide-react";
-
-import { deleteWorkflow, getWorkflows } from "../utils/workflows";
+import {
+  deleteWorkflow,
+  getWorkflows,
+  updateWorkflowStatus,
+} from "../utils/workflows";
 
 function Workflows() {
   const navigate = useNavigate();
   const [workflows, setWorkflows] = useState(getWorkflows);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+
+  const handleStatusChange = (id, currentStatus) => {
+    const nextStatus = currentStatus === "Active" ? "Paused" : "Active";
+
+    setWorkflows(updateWorkflowStatus(id, nextStatus));
+  };
 
   const filteredWorkflows = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -209,6 +218,16 @@ function Workflows() {
                     </td>
 
                     <td>
+                      <button
+                        type="button"
+                        className="select-button"
+                        onClick={() =>
+                          handleStatusChange(item.id, item.status || "Draft")
+                        }
+                      >
+                        {item.status === "Active" ? "Pause" : "Activate"}
+                      </button>
+
                       <button
                         className="more-button"
                         aria-label={`Delete ${item.name}`}
