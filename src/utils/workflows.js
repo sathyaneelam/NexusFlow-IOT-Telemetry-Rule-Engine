@@ -1,5 +1,9 @@
 const STORAGE_KEY = "nexusflow-workflows";
 
+function notifyWorkflowsUpdated() {
+  window.dispatchEvent(new Event("workflows-updated"));
+}
+
 export function getWorkflows() {
   try {
     return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
@@ -30,6 +34,7 @@ export function saveWorkflow(workflow) {
   }
 
   localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
+  notifyWorkflowsUpdated();
 
   return savedWorkflow;
 }
@@ -40,6 +45,7 @@ export function deleteWorkflow(id) {
   );
 
   localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
+  notifyWorkflowsUpdated();
   return workflows;
 }
 export function updateWorkflowStatus(id, status) {
@@ -54,6 +60,7 @@ export function updateWorkflowStatus(id, status) {
   );
 
   localStorage.setItem(STORAGE_KEY, JSON.stringify(workflows));
+  notifyWorkflowsUpdated();
 
   return workflows;
 }

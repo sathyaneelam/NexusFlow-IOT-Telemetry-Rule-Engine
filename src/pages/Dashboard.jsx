@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getWorkflows } from "../utils/workflows";
 
 import {
@@ -88,7 +88,19 @@ function WorkflowItem({ name, detail, status, onClick }) {
 
 function Dashboard() {
   const navigate = useNavigate();
-  const [workflows] = useState(getWorkflows);
+  const [workflows, setWorkflows] = useState(getWorkflows);
+
+  useEffect(() => {
+    const refreshWorkflows = () => setWorkflows(getWorkflows());
+
+    window.addEventListener("workflows-updated", refreshWorkflows);
+    window.addEventListener("storage", refreshWorkflows);
+
+    return () => {
+      window.removeEventListener("workflows-updated", refreshWorkflows);
+      window.removeEventListener("storage", refreshWorkflows);
+    };
+  }, []);
   const activeWorkflows = workflows.filter(
     (workflow) => workflow.status === "Active"
   ).length;

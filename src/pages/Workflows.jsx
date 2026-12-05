@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -18,6 +18,18 @@ import {
 function Workflows() {
   const navigate = useNavigate();
   const [workflows, setWorkflows] = useState(getWorkflows);
+
+  useEffect(() => {
+    const refreshWorkflows = () => setWorkflows(getWorkflows());
+
+    window.addEventListener("workflows-updated", refreshWorkflows);
+    window.addEventListener("storage", refreshWorkflows);
+
+    return () => {
+      window.removeEventListener("workflows-updated", refreshWorkflows);
+      window.removeEventListener("storage", refreshWorkflows);
+    };
+  }, []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
