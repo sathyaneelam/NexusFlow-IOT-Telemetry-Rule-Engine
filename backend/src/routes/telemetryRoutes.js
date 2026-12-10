@@ -10,6 +10,12 @@ router.post("/bulk", validateBulkTelemetry, telemetryController.ingestBulk);
 // POST /api/telemetry - Ingest a single telemetry reading
 router.post("/", validateTelemetry, telemetryController.ingestReading);
 
+// GET /api/telemetry/stats - Aggregated metric analytics & bucketed rollups
+router.get("/stats", telemetryController.getStats);
+
+// GET /api/telemetry/devices - Active device & sensor inventory summary
+router.get("/devices", telemetryController.getDevices);
+
 // GET /api/telemetry - Retrieve telemetry readings with filtering & pagination
 router.get("/", telemetryController.getAllTelemetry);
 
@@ -18,6 +24,9 @@ router.get("/:sensorId/latest", telemetryController.getLatest);
 
 // GET /api/telemetry/:sensorId/history - Retrieve historical readings for a sensor
 router.get("/:sensorId/history", telemetryController.getHistory);
+
+// GET /api/telemetry/:sensorId/stats - Aggregated analytics for a specific sensor
+router.get("/:sensorId/stats", telemetryController.getSensorStats);
 
 // GET /api/telemetry/:sensorId - Retrieve telemetry for a specific sensor
 router.get("/:sensorId", telemetryController.getBySensorId);

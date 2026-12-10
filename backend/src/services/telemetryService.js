@@ -2,6 +2,69 @@ const Telemetry = require("../models/Telemetry");
 const { chunkArray, startTimer } = require("../utils/batchProcessor");
 const telemetryStream = require("./telemetryStream");
 
+const VALID_AGGREGATION_INTERVALS = new Set(["minute", "hour", "day"]);
+
+/**
+ * Shared filter builder for telemetry queries and aggregation $match stages.
+ *
+ * @param {object} [options]
+ * @param {string} [options.deviceId]
+ * @param {string} [options.sensorId]
+ * @param {string|Date} [options.startDate]
+ * @param {string|Date} [options.endDate]
+ * @param {string|Date} [options.cursor]
+ * @param {number} [options.sortOrder=-1]
+ * @returns {object} MongoDB query filter object
+ */
+const buildBaseQuery = (options = {}, sortOrder = -1) => {
+  const { deviceId, sensorId, startDate, endDate, cursor } = options;
+  const query = {};
+
+  if (deviceId) {
+    query["metadata.deviceId"] = String(deviceId).trim();
+  }
+
+  if (sensorId) {
+    query["metadata.sensorId"] = String(sensorId).trim();
+  }
+
+  const timeFilter = {};
+  if (startDate) {
+    const s = new Date(startDate);
+    if (!isNaN(s.getTime())) timeFilter.$gte = s;
+  }
+  if (endDate) {
+    const e = new Date(endDate);
+    if (!isNaN(e.getTime())) timeFilter.$lte = e;
+  }
+  if (cursor) {
+    const c = new Date(cursor);
+    if (!isNaN(c.getTime())) {
+      if (sortOrder === 1) {
+        timeFilter.$gt = c;
+      } else {
+        timeFilter.$lt = c;
+      }
+    }
+  }
+  if (Object.keys(timeFilter).length > 0) {
+    query.timestamp = timeFilter;
+  }
+
+  return query;
+};
+
+/**
+ * Normalizes a plain object or Map of measurements to a plain JS object.
+ *
+ * @param {Map|object|undefined} raw
+ * @returns {object}
+ */
+const normalizeMeasurements = (raw) => {
+  if (!raw) return {};
+  return raw instanceof Map ? Object.fromEntries(raw) : raw;
+};
+
 /**
  * Lightweight document formatter for .lean() query results.
  * Bypasses Mongoose Document hydration overhead for high-throughput reads.
@@ -20,17 +83,12 @@ const formatTelemetryDoc = (doc) => {
       : doc.timestamp
     : undefined;
 
-  let measurements = doc.measurements || {};
-  if (measurements instanceof Map) {
-    measurements = Object.fromEntries(measurements);
-  }
-
   return {
     id,
     deviceId,
     sensorId,
     timestamp,
-    measurements,
+    measurements: normalizeMeasurements(doc.measurements),
   };
 };
 
@@ -129,7 +187,7 @@ const createBulkTelemetry = async (readings, options = {}) => {
  * @returns {Promise<{ pagination: object, data: Array<object> }>}
  */
 const getTelemetry = async (options = {}) => {
-  const { deviceId, sensorId, startDate, endDate, cursor } = options;
+  const { cursor } = options;
 
   const page = Math.max(1, parseInt(options.page, 10) || 1);
   const limit = Math.min(500, Math.max(1, parseInt(options.limit, 10) || 50));
@@ -137,39 +195,7 @@ const getTelemetry = async (options = {}) => {
   const sortOrder = String(options.sort || "").toLowerCase() === "asc" ? 1 : -1;
 
   // Build query filter
-  const query = {};
-
-  if (deviceId) {
-    query["metadata.deviceId"] = String(deviceId).trim();
-  }
-
-  if (sensorId) {
-    query["metadata.sensorId"] = String(sensorId).trim();
-  }
-
-  // Timestamp and cursor filters
-  const timeFilter = {};
-  if (startDate) {
-    const s = new Date(startDate);
-    if (!isNaN(s.getTime())) timeFilter.$gte = s;
-  }
-  if (endDate) {
-    const e = new Date(endDate);
-    if (!isNaN(e.getTime())) timeFilter.$lte = e;
-  }
-  if (cursor) {
-    const c = new Date(cursor);
-    if (!isNaN(c.getTime())) {
-      if (sortOrder === 1) {
-        timeFilter.$gt = c;
-      } else {
-        timeFilter.$lt = c;
-      }
-    }
-  }
-  if (Object.keys(timeFilter).length > 0) {
-    query.timestamp = timeFilter;
-  }
+  const query = buildBaseQuery(options, sortOrder);
 
   // Measurement threshold filters
   const metricConfigs = [
@@ -331,6 +357,205 @@ const getTelemetryBySensorId = async (sensorId, options = {}) => {
   return getTelemetry({ ...options, sensorId });
 };
 
+/**
+ * Aggregates min, max, avg, and sample counts per metric using MongoDB pipelines.
+ * Optionally buckets readings into minute, hour, or day intervals via $dateTrunc.
+ *
+ * @param {object} [options]
+ * @param {string} [options.deviceId]
+ * @param {string} [options.sensorId]
+ * @param {string|Date} [options.startDate]
+ * @param {string|Date} [options.endDate]
+ * @param {string} [options.interval] - Optional rollup bucket ('minute' | 'hour' | 'day')
+ * @returns {Promise<object>}
+ */
+const getTelemetryStats = async (options = {}) => {
+  const interval = options.interval ? String(options.interval).trim().toLowerCase() : null;
+  if (interval && !VALID_AGGREGATION_INTERVALS.has(interval)) {
+    const err = new Error("Invalid interval: must be one of 'minute', 'hour', or 'day'");
+    err.statusCode = 400;
+    err.name = "ValidationError";
+    throw err;
+  }
+
+  const matchStage = buildBaseQuery({
+    deviceId: options.deviceId,
+    sensorId: options.sensorId,
+    startDate: options.startDate,
+    endDate: options.endDate,
+  });
+
+  const pipeline = [];
+  if (Object.keys(matchStage).length > 0) {
+    pipeline.push({ $match: matchStage });
+  }
+
+  pipeline.push(
+    {
+      $addFields: {
+        measurementEntries: {
+          $objectToArray: { $ifNull: ["$measurements", {}] },
+        },
+      },
+    },
+    { $unwind: "$measurementEntries" }
+  );
+
+  if (interval) {
+    pipeline.push(
+      {
+        $group: {
+          _id: {
+            bucket: { $dateTrunc: { date: "$timestamp", unit: interval } },
+            metric: "$measurementEntries.k",
+          },
+          min: { $min: "$measurementEntries.v" },
+          max: { $max: "$measurementEntries.v" },
+          avg: { $avg: "$measurementEntries.v" },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { "_id.bucket": 1, "_id.metric": 1 } }
+    );
+
+    const rows = await Telemetry.aggregate(pipeline);
+    const bucketMap = new Map();
+
+    for (const row of rows) {
+      const ts =
+        row._id.bucket instanceof Date
+          ? row._id.bucket.toISOString()
+          : String(row._id.bucket);
+      if (!bucketMap.has(ts)) {
+        bucketMap.set(ts, { timestamp: ts, metrics: {} });
+      }
+      bucketMap.get(ts).metrics[row._id.metric] = {
+        min: row.min,
+        max: row.max,
+        avg: typeof row.avg === "number" ? parseFloat(row.avg.toFixed(4)) : row.avg,
+        count: row.count,
+      };
+    }
+
+    return {
+      interval,
+      buckets: Array.from(bucketMap.values()),
+    };
+  }
+
+  pipeline.push(
+    {
+      $group: {
+        _id: "$measurementEntries.k",
+        min: { $min: "$measurementEntries.v" },
+        max: { $max: "$measurementEntries.v" },
+        avg: { $avg: "$measurementEntries.v" },
+        count: { $sum: 1 },
+        firstTimestamp: { $min: "$timestamp" },
+        lastTimestamp: { $max: "$timestamp" },
+      },
+    },
+    { $sort: { _id: 1 } }
+  );
+
+  const rows = await Telemetry.aggregate(pipeline);
+  const metrics = {};
+  let totalReadings = 0;
+  let firstTimestamp = null;
+  let lastTimestamp = null;
+
+  for (const row of rows) {
+    const firstIso =
+      row.firstTimestamp instanceof Date
+        ? row.firstTimestamp.toISOString()
+        : row.firstTimestamp || null;
+    const lastIso =
+      row.lastTimestamp instanceof Date
+        ? row.lastTimestamp.toISOString()
+        : row.lastTimestamp || null;
+
+    if (firstIso && (!firstTimestamp || firstIso < firstTimestamp)) {
+      firstTimestamp = firstIso;
+    }
+    if (lastIso && (!lastTimestamp || lastIso > lastTimestamp)) {
+      lastTimestamp = lastIso;
+    }
+    if (row.count > totalReadings) {
+      totalReadings = row.count;
+    }
+
+    metrics[row._id] = {
+      min: row.min,
+      max: row.max,
+      avg: typeof row.avg === "number" ? parseFloat(row.avg.toFixed(4)) : row.avg,
+      count: row.count,
+      firstTimestamp: firstIso,
+      lastTimestamp: lastIso,
+    };
+  }
+
+  return {
+    summary: {
+      totalMetrics: Object.keys(metrics).length,
+      totalReadings,
+      firstTimestamp,
+      lastTimestamp,
+    },
+    metrics,
+  };
+};
+
+/**
+ * Aggregates distinct active deviceId / sensorId pairs with reading counts
+ * and most recent measurement snapshots.
+ *
+ * @param {object} [options]
+ * @param {string} [options.deviceId]
+ * @returns {Promise<{ count: number, devices: Array<object> }>}
+ */
+const getDeviceSummary = async (options = {}) => {
+  const matchStage = buildBaseQuery({ deviceId: options.deviceId });
+  const pipeline = [];
+
+  if (Object.keys(matchStage).length > 0) {
+    pipeline.push({ $match: matchStage });
+  }
+
+  pipeline.push(
+    { $sort: { timestamp: -1 } },
+    {
+      $group: {
+        _id: {
+          deviceId: "$metadata.deviceId",
+          sensorId: "$metadata.sensorId",
+        },
+        readingCount: { $sum: 1 },
+        firstSeen: { $min: "$timestamp" },
+        lastSeen: { $max: "$timestamp" },
+        latestMeasurements: { $first: "$measurements" },
+      },
+    },
+    { $sort: { "_id.deviceId": 1, "_id.sensorId": 1 } }
+  );
+
+  const rows = await Telemetry.aggregate(pipeline);
+  const devices = rows.map((row) => ({
+    deviceId: row._id?.deviceId || null,
+    sensorId: row._id?.sensorId || null,
+    readingCount: row.readingCount,
+    firstSeen:
+      row.firstSeen instanceof Date ? row.firstSeen.toISOString() : row.firstSeen || null,
+    lastSeen:
+      row.lastSeen instanceof Date ? row.lastSeen.toISOString() : row.lastSeen || null,
+    latestMeasurements: normalizeMeasurements(row.latestMeasurements),
+  }));
+
+  return {
+    count: devices.length,
+    devices,
+  };
+};
+
 module.exports = {
   createTelemetry,
   createBulkTelemetry,
@@ -338,5 +563,7 @@ module.exports = {
   getTelemetryBySensorId,
   getLatestTelemetry,
   getHistoricalTelemetry,
+  getTelemetryStats,
+  getDeviceSummary,
   formatTelemetryDoc,
 };

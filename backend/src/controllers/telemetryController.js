@@ -191,6 +191,76 @@ const getBySensorId = async (req, res, next) => {
   }
 };
 
+/**
+ * Controller to retrieve aggregated telemetry statistics.
+ * GET /api/telemetry/stats
+ */
+const getStats = async (req, res, next) => {
+  try {
+    const { deviceId, sensorId, startDate, endDate, interval } = req.query;
+
+    const result = await telemetryService.getTelemetryStats({
+      deviceId,
+      sensorId,
+      startDate,
+      endDate,
+      interval,
+    });
+
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Controller to retrieve active device and sensor inventory summary.
+ * GET /api/telemetry/devices
+ */
+const getDevices = async (req, res, next) => {
+  try {
+    const { deviceId } = req.query;
+    const result = await telemetryService.getDeviceSummary({ deviceId });
+
+    return res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Controller to retrieve aggregated statistics for a specific sensorId.
+ * GET /api/telemetry/:sensorId/stats
+ */
+const getSensorStats = async (req, res, next) => {
+  try {
+    const { sensorId } = req.params;
+    const { deviceId, startDate, endDate, interval } = req.query;
+
+    const result = await telemetryService.getTelemetryStats({
+      deviceId,
+      sensorId,
+      startDate,
+      endDate,
+      interval,
+    });
+
+    return res.status(200).json({
+      success: true,
+      sensorId,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   ingestReading,
   ingestBulk,
@@ -198,4 +268,7 @@ module.exports = {
   getBySensorId,
   getLatest,
   getHistory,
+  getStats,
+  getDevices,
+  getSensorStats,
 };
