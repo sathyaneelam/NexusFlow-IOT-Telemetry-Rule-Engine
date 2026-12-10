@@ -11,7 +11,7 @@
 
 ## 1. Executive Summary
 
-This document provides a comprehensive technical reference for the **NexusFlow IoT Telemetry & Database Backend** implemented across Days 1–9. It covers all installed npm packages, Node.js runtime primitives, database schemas, REST endpoints, middleware, utility helpers, RxJS reactive stream APIs, automated test suites, and local demo verification.
+This document provides a comprehensive technical reference for the **NexusFlow IoT Telemetry & Database Backend** implemented across Days 1–10. It covers all installed npm packages, Node.js runtime primitives, database schemas, REST endpoints, middleware, utility helpers, RxJS reactive stream APIs, automated test suites, and local demo verification.
 
 ---
 
@@ -22,7 +22,7 @@ This document provides a comprehensive technical reference for the **NexusFlow I
 | :--- | :--- | :--- | :--- |
 | `express` | `^5.3.0` | Web framework, middleware chain, `express.Router()`, `express.json()`, error-handling middleware `(err, req, res, next)`. | `backend/src/app.js`, `backend/src/routes/telemetryRoutes.js` |
 | `mongoose` | `^9.12.2` | MongoDB ODM, connection pooling (`mongoose.connect`, `mongoose.disconnect`, `mongoose.connection.readyState`), Time-Series Schema (`mongoose.Schema`), `Map` field validation, `.lean()` queries, `insertMany`, `countDocuments`, `find`, `findOne`. | `backend/src/config/database.js`, `backend/src/models/Telemetry.js`, `backend/src/services/telemetryService.js` |
-| `rxjs` | `^7.8.2` | Reactive event streaming (`Subject`, `asObservable()`), stream filtering and transformation (`filter`, `map` from `rxjs/operators`). | `backend/src/services/telemetryStream.js` |
+| `rxjs` | `^7.8.2` | Reactive event streaming (`Subject`, `asObservable()`), stream filtering, buffering, throttling, and sliding-window aggregation (`filter`, `map`, `bufferTime`, `bufferCount`, `throttleTime` from `rxjs/operators`). | `backend/src/services/telemetryStream.js` |
 | `helmet` | `^8.3.0` | Sets security-related HTTP response headers globally across Express routes. | `backend/src/app.js` |
 | `cors` | `^2.8.6` | Enables Cross-Origin Resource Sharing (`app.use(cors())`) for frontend/client access. | `backend/src/app.js` |
 | `dotenv` | `^18.0.10` | Loads `.env` environment variables (`PORT`, `MONGODB_URI`, pool sizes, timeouts) via `require("dotenv").config()`. | `backend/src/server.js` |
@@ -69,7 +69,8 @@ backend/
 │   ├── queryOptimization.test.js
 │   ├── latestAndHistory.test.js
 │   ├── bulkOptimization.test.js
-│   └── telemetryStream.test.js
+│   ├── telemetryStream.test.js
+│   └── telemetryStreamPipeline.test.js
 ├── .env.example
 ├── package.json
 └── package-lock.json
@@ -163,7 +164,7 @@ backend/
 ---
 
 ### 4.7 Reactive RxJS Stream Service (`backend/src/services/telemetryStream.js`)
-Uses `Subject` from `rxjs` and `filter`, `map` from `rxjs/operators`:
+Uses `Subject` from `rxjs` and `filter`, `map`, `bufferTime`, `bufferCount`, `throttleTime` from `rxjs/operators`:
 
 | Method | Behavior |
 | :--- | :--- |
@@ -174,8 +175,12 @@ Uses `Subject` from `rxjs` and `filter`, `map` from `rxjs/operators`:
 | `getSensorStream(sensorId)` | Pipes `telemetrySubject$.asObservable()` through `filter((event) => event.sensorId === target)`. |
 | `getDeviceStream(deviceId)` | Pipes `telemetrySubject$.asObservable()` through `filter((event) => event.deviceId === target)`. |
 | `getMetricThresholdStream(metric, threshold, operator = ">")` | Pipes through `filter` comparing `event.measurements[metric]` against `threshold` (`>`, `>=`, `<`, `<=`, `==`/`===`) and `map` to enrich events with `{ breach: { metric, value, threshold, operator, breachedAt } }`. |
+| `getBufferedStream({ timeSpanMs = 1000, maxBufferSize = 100 })` | Pipes through `bufferTime(timeSpan, null, maxSize)` and `filter((batch) => batch.length > 0)` to emit populated micro-batches. |
+| `getThrottledSensorStream(sensorId, intervalMs = 1000, { leading = true, trailing = true })` | Filters by `sensorId` first, then applies `throttleTime(interval, undefined, { leading, trailing })` per sensor. |
+| `getMetricWindowStatsStream(sensorId, metric, windowSize = 5)` | Filters by `sensorId` and finite numeric `metric`, applies sliding `bufferCount(size, 1)`, drops partial teardown windows, and computes `{ deviceId, sensorId, metric, windowSize, count, min, max, avg, latest, timestamp }`. |
 | `getSubscriberCount()` | Returns `telemetrySubject$.observers.length` (or `0`). |
-| `resetStream()` | Completes the current `telemetrySubject$` and creates a fresh `new Subject()`. |
+| `getStreamStats()` | Returns `{ totalPublished, totalBulkCalls, activeSubscribers }`. |
+| `resetStream()` | Completes the current `telemetrySubject$`, re-initializes `new Subject()`, and resets counters. |
 
 ---
 
@@ -208,7 +213,7 @@ Executed via `node --test` (using stubs/spies on Mongoose persistence and query 
 8. `bulkOptimization.test.js` — `chunkArray`, `startTimer`, partial write tolerance, bulk `summary` throughput metrics
 9. `telemetryStream.test.js` — RxJS emission, sensor/device filtering, threshold breach alerts, subscriber tracking, and `telemetryService` hooks
 
-* **Day 9 Automated Test Run (after final code edit)**: **55/55 tests passed** across **9/9 suites** (`0` failures).
+* **Day 10 Automated Test Run (after final code edit)**: **59/59 tests passed** across **10/10 suites** (`0` failures), adding `telemetryStreamPipeline.test.js` (`bufferTime`, `throttleTime`, sliding `bufferCount`, `getStreamStats`).
 
 ### 5.2 Local Demo Verification
 Because the local Windows `MongoDB` service and Docker Desktop daemon were stopped on the host, the backend was also verified live on `http://localhost:5000` using an in-memory harness (`demoServer.js`), confirming end-to-end HTTP responses for:

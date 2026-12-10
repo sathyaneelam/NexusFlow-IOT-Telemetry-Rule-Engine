@@ -4,6 +4,12 @@
 **Branch**: `arun-iot-database`  
 **Date**: November 27, 2026  
 
+### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
+
 ---
 
 ## 1. Executive Summary
@@ -15,6 +21,13 @@ All major Week 2 architectural milestones were implemented, tested, and pushed:
 2. **Day 7 (Commit `c3dc87c`)**: **Historical Data Retrieval APIs** — Created indexed sub-resource endpoints: `GET /api/telemetry/:sensorId/latest` for real-time sensor dashboards and `GET /api/telemetry/:sensorId/history` for chronological, chart-ready time-series graphing.
 3. **Day 8 (Commit `b03ba5b`)**: **High-Throughput Bulk Write Engine** — Engineered `batchProcessor.js` utility with memory-conscious array chunking (default: 1,000 documents) and microsecond-precision timers (`process.hrtime.bigint()`), delivering resilient batch writes with partial-failure tolerance and live throughput profiling metrics.
 4. **Day 9 (Commit `9ff85c9`)**: **RxJS Reactive Telemetry Stream Interface** — Installed `rxjs` and built the reactive event bus (`telemetryStream.js`) exposing observables, sensor/device filter pipelines, threshold breach streams, and automated hooks into both single and bulk ingestion services.
+5. **Day 10**: **RxJS Stream Processing Pipeline & Week 2 Completion** — Extended `telemetryStream.js` with `bufferTime`, `throttleTime`, and sliding-window `bufferCount` aggregation operators (`getBufferedStream`, `getThrottledSensorStream`, `getMetricWindowStatsStream`) plus stream health counters (`getStreamStats`).
+
+### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
 
 ---
 
@@ -50,7 +63,8 @@ backend/
 │   ├── queryOptimization.test.js     # Query optimization & keyset pagination suite (6 tests)
 │   ├── latestAndHistory.test.js      # Latest & historical API test suite (5 tests)
 │   ├── bulkOptimization.test.js      # Chunked bulk writes & performance suite (6 tests)
-│   └── telemetryStream.test.js       # RxJS reactive stream & threshold alerts suite (7 tests)
+│   ├── telemetryStream.test.js       # RxJS reactive stream & threshold alerts suite (7 tests)
+│   └── telemetryStreamPipeline.test.js # RxJS buffering, throttling & sliding window suite (4 tests)
 ├── docs/
 │   ├── WEEK_1_REPORT.md              # Week 1 Milestone Report
 │   └── WEEK_2_REPORT.md              # Week 2 Milestone Report
@@ -59,6 +73,12 @@ backend/
 ├── package-lock.json
 └── package.json                      # Added rxjs (^7.8.2)
 ```
+
+### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
 
 ---
 
@@ -105,18 +125,54 @@ backend/
   * `getDeviceStream(deviceId)`: Pre-filtered observable for specific edge gateways.
   * `getMetricThresholdStream(metric, threshold, operator)`: Pre-filters readings and attaches detailed breach metadata (`metric`, `value`, `threshold`, `operator`, `breachedAt`) to trigger downstream alerts.
 
+### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
+
 ---
 
 ## 4. API Endpoints & Interfaces (Current State)
 
 | HTTP Method | Route | Description | Query Parameters |
-| :--- | :--- | :--- | :--- |
+| :### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
+
+--- | :### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
+
+--- | :### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
+
+--- | :### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
+
+--- |
 | `POST` | `/api/telemetry` | Ingest single sensor reading | N/A |
 | `POST` | `/api/telemetry/bulk` | Ingest bulk array of readings | N/A |
 | `GET` | `/api/telemetry` | Query paginated telemetry | `deviceId`, `sensorId`, `startDate`, `endDate`, `cursor`, `page`, `limit`, `sort`, `minTemperature`, `maxTemperature`, etc. |
 | `GET` | `/api/telemetry/:sensorId` | Query telemetry for a specific sensor | `startDate`, `endDate`, `cursor`, `page`, `limit`, `sort`, metric filters |
 | `GET` | `/api/telemetry/:sensorId/latest` | Fetch most recent reading for sensor | None |
 | `GET` | `/api/telemetry/:sensorId/history` | Chronological time-series for charts | `startDate`, `endDate`, `cursor`, `limit`, metric filters |
+
+### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
 
 ---
 
@@ -145,11 +201,17 @@ const highTempAlertSub = telemetryStream
   });
 ```
 
+### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
+
 ---
 
 ## 6. Automated Testing & Quality Assurance Summary
 
-The test harness runs through Node.js native test runner (`node --test`), executing 9 comprehensive suites in under 35 seconds:
+The test harness runs through Node.js native test runner (`node --test`), executing 10 comprehensive suites in ~17 seconds:
 
 ```text
 TAP version 13
@@ -162,20 +224,27 @@ ok 6 - Query Optimization & Performance Tests (6 tests)
 ok 7 - Telemetry Ingestion API - POST /api/telemetry (8 tests)
 ok 8 - Telemetry Time-Series Model (8 tests)
 ok 9 - Day 9: RxJS Reactive Telemetry Stream Service (7 tests)
-1..9
-# tests 55
-# suites 9
-# pass 55
+ok 10 - Day 10: RxJS Stream Processing Pipeline Operators (4 tests)
+1..10
+# tests 59
+# suites 10
+# pass 59
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
 ```
 
-* **Total Test Suites**: 9
-* **Total Passing Tests**: 55
+* **Total Test Suites**: 10
+* **Total Passing Tests**: 59
 * **Pass Rate**: 100%
 * **Regressions**: 0
+
+### E. RxJS Stream Processing Pipeline Operators (Day 10)
+* **Buffered Micro-Batch Stream (`getBufferedStream`)**: Combines RxJS `bufferTime(timeSpanMs, null, maxBufferSize)` with non-empty filtering so downstream processors receive bounded micro-batches without idle emissions.
+* **Per-Sensor Throttling (`getThrottledSensorStream`)**: Filters by `sensorId` prior to applying `throttleTime(intervalMs, undefined, { leading, trailing })` so bursts on one sensor never rate-limit other sensors.
+* **Sliding Window Statistics (`getMetricWindowStatsStream`)**: Applies `bufferCount(size, 1)` over finite numeric readings and computes rolling `min`, `max`, `avg`, `latest`, and `count` stats.
+* **Stream Health Counters (`getStreamStats`)**: Reports `totalPublished`, `totalBulkCalls`, and `activeSubscribers`.
 
 ---
 
