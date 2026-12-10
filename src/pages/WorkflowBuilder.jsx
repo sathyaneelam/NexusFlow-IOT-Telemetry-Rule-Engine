@@ -100,6 +100,13 @@ function WorkflowBuilder() {
     ? getWorkflows().find((workflow) => workflow.id === requestedWorkflowId)
     : null;
 
+  // One draft per workflow: the key carries this workflow's id, so
+  // editing one workflow can never leak its unsaved nodes/edges into
+  // another workflow (or a new one). A workflow without an id yet
+  // uses the "new" draft slot.
+  const nodesDraftKey = `nexusflow-workflow-draft:${requestedWorkflowId || "new"}:nodes`;
+  const edgesDraftKey = `nexusflow-workflow-draft:${requestedWorkflowId || "new"}:edges`;
+
   const readDraft = (key, fallback) => {
     try {
       return JSON.parse(localStorage.getItem(key) || "null") || fallback;
@@ -108,21 +115,23 @@ function WorkflowBuilder() {
     }
   };
 
+  // Draft first: if this workflow has unsaved work, resume it.
+  // Otherwise load the saved nodes, or the starter template for a new one.
   const [nodes, setNodes, onNodesChange] = useNodesState(
-    existingWorkflow?.nodes || readDraft("nexusflow-workflow-nodes", initialNodes)
+    readDraft(nodesDraftKey, existingWorkflow?.nodes || initialNodes)
   );
 
   const [edges, setEdges, onEdgesChange] = useEdgesState(
-    existingWorkflow?.edges || readDraft("nexusflow-workflow-edges", initialEdges)
+    readDraft(edgesDraftKey, existingWorkflow?.edges || initialEdges)
   );
 
   useEffect(() => {
-    localStorage.setItem("nexusflow-workflow-nodes", JSON.stringify(nodes));
-  }, [nodes]);
+    localStorage.setItem(nodesDraftKey, JSON.stringify(nodes));
+  }, [nodes, nodesDraftKey]);
 
   useEffect(() => {
-    localStorage.setItem("nexusflow-workflow-edges", JSON.stringify(edges));
-  }, [edges]);
+    localStorage.setItem(edgesDraftKey, JSON.stringify(edges));
+  }, [edges, edgesDraftKey]);
 
   const [workflowName, setWorkflowName] = useState(
     existingWorkflow?.name || "New Automation"
@@ -170,6 +179,12 @@ function WorkflowBuilder() {
 
     setWorkflowId(saved.id);
     setSaveStatus("Saved");
+    // This workflow now has a real id, so the "new" draft slot is done —
+    // clear it so it can never leak into the next new workflow.
+    // (This workflow's own draft stays; it matches the saved state now
+    // and keeps tracking any further edits.)
+    localStorage.removeItem("nexusflow-workflow-draft:new:nodes");
+    localStorage.removeItem("nexusflow-workflow-draft:new:edges");
     navigate(`/workflows/builder?id=${saved.id}`, { replace: true });
   };
 
