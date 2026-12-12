@@ -1,5 +1,6 @@
 const Telemetry = require("../models/Telemetry");
 const { chunkArray, startTimer } = require("../utils/batchProcessor");
+const { evaluateMeasurements } = require("../utils/thresholdEvaluator");
 const telemetryStream = require("./telemetryStream");
 
 const VALID_AGGREGATION_INTERVALS = new Set(["minute", "hour", "day"]);
@@ -556,6 +557,30 @@ const getDeviceSummary = async (options = {}) => {
   };
 };
 
+/**
+ * Evaluates the latest persisted reading for a sensor against default or custom thresholds.
+ *
+ * @param {string} sensorId
+ * @param {object} [options]
+ * @param {string} [options.deviceId]
+ * @param {object} [options.customThresholds]
+ * @returns {Promise<{ reading: object, evaluation: object }|null>}
+ */
+const evaluateSensorLatest = async (sensorId, options = {}) => {
+  const latest = await getLatestTelemetry(sensorId, { deviceId: options.deviceId });
+  if (!latest) return null;
+
+  const evaluation = evaluateMeasurements(
+    latest.measurements,
+    options.customThresholds
+  );
+
+  return {
+    reading: latest,
+    evaluation,
+  };
+};
+
 module.exports = {
   createTelemetry,
   createBulkTelemetry,
@@ -565,5 +590,6 @@ module.exports = {
   getHistoricalTelemetry,
   getTelemetryStats,
   getDeviceSummary,
+  evaluateSensorLatest,
   formatTelemetryDoc,
 };

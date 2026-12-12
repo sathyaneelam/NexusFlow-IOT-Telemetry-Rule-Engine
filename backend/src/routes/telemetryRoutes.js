@@ -10,6 +10,12 @@ router.post("/bulk", validateBulkTelemetry, telemetryController.ingestBulk);
 // POST /api/telemetry - Ingest a single telemetry reading
 router.post("/", validateTelemetry, telemetryController.ingestReading);
 
+// GET /api/telemetry/stream/stats - Live RxJS stream counters
+router.get("/stream/stats", telemetryController.getStreamMetrics);
+
+// GET /api/telemetry/stream - Real-time Server-Sent Events (SSE) telemetry feed
+router.get("/stream", telemetryController.streamTelemetry);
+
 // GET /api/telemetry/stats - Aggregated metric analytics & bucketed rollups
 router.get("/stats", telemetryController.getStats);
 
@@ -27,6 +33,9 @@ router.get("/:sensorId/history", telemetryController.getHistory);
 
 // GET /api/telemetry/:sensorId/stats - Aggregated analytics for a specific sensor
 router.get("/:sensorId/stats", telemetryController.getSensorStats);
+
+// GET /api/telemetry/:sensorId/evaluate - Evaluate latest sensor reading against threshold rules
+router.get("/:sensorId/evaluate", telemetryController.evaluateSensor);
 
 // GET /api/telemetry/:sensorId - Retrieve telemetry for a specific sensor
 router.get("/:sensorId", telemetryController.getBySensorId);
