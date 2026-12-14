@@ -74,7 +74,7 @@ const inputStyle = {
 function loadDevices() {
   try {
     const saved = JSON.parse(localStorage.getItem(DEVICES_KEY) || "null");
-    if (Array.isArray(saved) && saved.length > 0) return saved;
+    if (Array.isArray(saved)) return saved;
   } catch {
     // Corrupt save — fall through to the seed list.
   }
@@ -109,6 +109,12 @@ function Devices() {
 
   const warningCount = devices.filter(
     (device) => device.status === "Warning",
+  ).length;
+  const normalCount = devices.filter(
+    (device) => device.status === "Normal",
+  ).length;
+  const readingsCount = devices.filter(
+    (device) => String(device.reading ?? "").trim() !== "",
   ).length;
 
   const updateForm = (key, value) => {
@@ -317,11 +323,11 @@ function Devices() {
 
         <div className="stat-card">
           <div className="stat-top">
-            <span>Online devices</span>
+            <span>Normal devices</span>
             <Wifi size={18} />
           </div>
-          <div className="stat-value">22</div>
-          <div className="stat-note">Currently connected</div>
+          <div className="stat-value">{normalCount}</div>
+          <div className="stat-note">Reporting normally</div>
         </div>
 
         <div className="stat-card">
@@ -340,8 +346,8 @@ function Devices() {
             <span>Sensor readings</span>
             <Thermometer size={18} />
           </div>
-          <div className="stat-value">8,420</div>
-          <div className="stat-note">Received today</div>
+          <div className="stat-value">{readingsCount}</div>
+          <div className="stat-note">With a latest reading saved</div>
         </div>
       </section>
 
