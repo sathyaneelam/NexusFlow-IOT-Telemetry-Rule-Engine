@@ -581,6 +581,207 @@ const evaluateSensorLatest = async (sensorId, options = {}) => {
   };
 };
 
+/**
+ * Escapes a single CSV cell per RFC-4180 while mitigating spreadsheet formula prefixes on strings.
+ *
+ * @param {string|number|null|undefined} value
+ * @returns {string}
+ */
+const escapeCsvCell = (value) => {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
+  let str = String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+};
+
+/**
+ * Formats normalized telemetry documents into an RFC-4180 CSV string with dynamic metric columns.
+ *
+ * @param {Array<object>} docs
+ * @returns {string}
+ */
+const formatTelemetryCsv = (docs = []) => {
+  const metricSet = new Set();
+  for (const doc of docs) {
+    if (doc.measurements && typeof doc.measurements === "object") {
+      for (const key of Object.keys(doc.measurements)) {
+        metricSet.add(key);
+      }
+    }
+  }
+
+  const metricKeys = Array.from(metricSet).sort();
+  const headers = ["id", "deviceId", "sensorId", "timestamp", ...metricKeys];
+  const lines = [headers.join(",")];
+
+  for (const doc of docs) {
+    const row = [
+      escapeCsvCell(doc.id),
+      escapeCsvCell(doc.deviceId),
+      escapeCsvCell(doc.sensorId),
+      escapeCsvCell(doc.timestamp),
+      ...metricKeys.map((k) =>
+        doc.measurements && doc.measurements[k] !== undefined
+          ? escapeCsvCell(doc.measurements[k])
+          : ""
+      ),
+    ];
+    lines.push(row.join(","));
+  }
+
+  return lines.join("\n");
+};
+
+/**
+ * Exports filtered telemetry readings in JSON or CSV format.
+ *
+ * @param {object} [options]
+ * @param {string} [options.format='json'] - 'json' | 'csv'
+ * @param {string} [options.deviceId]
+ * @param {string} [options.sensorId]
+ * @param {string|Date} [options.startDate]
+ * @param {string|Date} [options.endDate]
+ * @param {number} [options.limit=1000]
+ * @param {string} [options.sort='asc']
+ * @returns {Promise<object>}
+ */
+const exportTelemetry = async (options = {}) => {
+  const format = String(options.format || "json").trim().toLowerCase();
+  if (format !== "json" && format !== "csv") {
+    const err = new Error("Invalid export format: must be 'json' or 'csv'");
+    err.statusCode = 400;
+    err.name = "ValidationError";
+    throw err;
+  }
+
+  const limit = Math.min(10000, Math.max(1, parseInt(options.limit, 10) || 1000));
+  const sortOrder = String(options.sort || "asc").toLowerCase() === "desc" ? -1 : 1;
+
+  const query = buildBaseQuery(
+    {
+      deviceId: options.deviceId,
+      sensorId: options.sensorId,
+      startDate: options.startDate,
+      endDate: options.endDate,
+    },
+    sortOrder
+  );
+
+  const findQuery = Telemetry.find(query).sort({ timestamp: sortOrder }).limit(limit);
+  const rawDocs =
+    typeof findQuery.lean === "function" ? await findQuery.lean() : await findQuery;
+  const formatted = rawDocs.map(formatTelemetryDoc);
+
+  if (format === "csv") {
+    return {
+      format: "csv",
+      count: formatted.length,
+      content: formatTelemetryCsv(formatted),
+    };
+  }
+
+  return {
+    format: "json",
+    count: formatted.length,
+    data: formatted,
+  };
+};
+
+/**
+ * Purges telemetry records older than a specified cutoff date or retention window.
+ * Requires either a valid beforeDate or positive retentionDays to prevent accidental full wipes.
+ *
+ * @param {object} [options]
+ * @param {string|Date} [options.beforeDate]
+ * @param {number} [options.retentionDays]
+ * @param {string} [options.deviceId]
+ * @param {string} [options.sensorId]
+ * @returns {Promise<{ deletedCount: number, cutoffDate: string, filters: object }>}
+ */
+const purgeTelemetry = async (options = {}) => {
+  const { beforeDate, retentionDays, deviceId, sensorId } = options;
+  let cutoff = null;
+
+  if (beforeDate !== undefined && beforeDate !== null && beforeDate !== "") {
+    const parsed = new Date(beforeDate);
+    if (isNaN(parsed.getTime())) {
+      const err = new Error("Invalid 'beforeDate': must be a valid ISO-8601 date");
+      err.statusCode = 400;
+      err.name = "ValidationError";
+      throw err;
+    }
+    cutoff = parsed;
+  } else if (retentionDays !== undefined && retentionDays !== null && retentionDays !== "") {
+    const days = Number(retentionDays);
+    if (!Number.isFinite(days) || days <= 0) {
+      const err = new Error("Invalid 'retentionDays': must be a positive number");
+      err.statusCode = 400;
+      err.name = "ValidationError";
+      throw err;
+    }
+    cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  } else {
+    const err = new Error(
+      "Either 'beforeDate' or positive 'retentionDays' is required for telemetry cleanup"
+    );
+    err.statusCode = 400;
+    err.name = "ValidationError";
+    throw err;
+  }
+
+  const query = buildBaseQuery({ deviceId, sensorId });
+  query.timestamp = { $lt: cutoff };
+
+  const result = await Telemetry.deleteMany(query);
+
+  return {
+    deletedCount: result?.deletedCount || 0,
+    cutoffDate: cutoff.toISOString(),
+    filters: {
+      deviceId: deviceId ? String(deviceId).trim() : null,
+      sensorId: sensorId ? String(sensorId).trim() : null,
+    },
+  };
+};
+
+/**
+ * Deletes all telemetry readings belonging to a specific sensorId (e.g. decommissioned hardware).
+ *
+ * @param {string} sensorId
+ * @param {object} [options]
+ * @param {string} [options.deviceId]
+ * @returns {Promise<{ sensorId: string, deletedCount: number }>}
+ */
+const deleteSensorTelemetry = async (sensorId, options = {}) => {
+  const cleanSensorId = sensorId ? String(sensorId).trim() : "";
+  if (!cleanSensorId) {
+    const err = new Error("Sensor ID is required");
+    err.statusCode = 400;
+    err.name = "ValidationError";
+    throw err;
+  }
+
+  const query = buildBaseQuery({
+    sensorId: cleanSensorId,
+    deviceId: options.deviceId,
+  });
+
+  const result = await Telemetry.deleteMany(query);
+
+  return {
+    sensorId: cleanSensorId,
+    deletedCount: result?.deletedCount || 0,
+  };
+};
+
 module.exports = {
   createTelemetry,
   createBulkTelemetry,
@@ -591,5 +792,9 @@ module.exports = {
   getTelemetryStats,
   getDeviceSummary,
   evaluateSensorLatest,
+  exportTelemetry,
+  formatTelemetryCsv,
+  purgeTelemetry,
+  deleteSensorTelemetry,
   formatTelemetryDoc,
 };

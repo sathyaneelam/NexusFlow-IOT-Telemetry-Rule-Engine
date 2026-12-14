@@ -22,6 +22,12 @@ router.get("/stats", telemetryController.getStats);
 // GET /api/telemetry/devices - Active device & sensor inventory summary
 router.get("/devices", telemetryController.getDevices);
 
+// GET /api/telemetry/export - Export telemetry readings as CSV or JSON
+router.get("/export", telemetryController.exportData);
+
+// DELETE /api/telemetry/cleanup - Purge telemetry older than retention cutoff
+router.delete("/cleanup", telemetryController.cleanupTelemetry);
+
 // GET /api/telemetry - Retrieve telemetry readings with filtering & pagination
 router.get("/", telemetryController.getAllTelemetry);
 
@@ -39,5 +45,8 @@ router.get("/:sensorId/evaluate", telemetryController.evaluateSensor);
 
 // GET /api/telemetry/:sensorId - Retrieve telemetry for a specific sensor
 router.get("/:sensorId", telemetryController.getBySensorId);
+
+// DELETE /api/telemetry/:sensorId - Delete all telemetry for a specific sensor
+router.delete("/:sensorId", telemetryController.deleteBySensorId);
 
 module.exports = router;

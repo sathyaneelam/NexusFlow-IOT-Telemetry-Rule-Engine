@@ -1,5 +1,11 @@
 const mongoose = require("mongoose");
 
+const parsedTtl = Number(process.env.TELEMETRY_TTL_SECONDS);
+const ttlOption =
+  Number.isInteger(parsedTtl) && parsedTtl > 0
+    ? { expireAfterSeconds: parsedTtl }
+    : {};
+
 /**
  * Telemetry Schema configured as a MongoDB Time-Series collection.
  * Optimized for high-throughput IoT writes, automated columnar compression,
@@ -50,6 +56,7 @@ const telemetrySchema = new mongoose.Schema(
       metaField: "metadata",
       granularity: "seconds",
     },
+    ...ttlOption,
     timestamps: false,
     toJSON: {
       virtuals: true,

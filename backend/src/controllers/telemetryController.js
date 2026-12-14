@@ -442,6 +442,91 @@ const evaluateSensor = async (req, res, next) => {
   }
 };
 
+/**
+ * Controller to export filtered telemetry readings in JSON or CSV format.
+ * GET /api/telemetry/export
+ */
+const exportData = async (req, res, next) => {
+  try {
+    const { format, deviceId, sensorId, startDate, endDate, limit, sort } = req.query;
+
+    const result = await telemetryService.exportTelemetry({
+      format,
+      deviceId,
+      sensorId,
+      startDate,
+      endDate,
+      limit,
+      sort,
+    });
+
+    if (result.format === "csv") {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="telemetry-export.csv"'
+      );
+      return res.status(200).send(result.content);
+    }
+
+    return res.status(200).json({
+      success: true,
+      count: result.count,
+      data: result.data,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Controller to purge expired telemetry readings based on retention cutoff.
+ * DELETE /api/telemetry/cleanup
+ */
+const cleanupTelemetry = async (req, res, next) => {
+  try {
+    const { beforeDate, retentionDays, deviceId, sensorId } = req.query;
+
+    const result = await telemetryService.purgeTelemetry({
+      beforeDate,
+      retentionDays,
+      deviceId,
+      sensorId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Telemetry cleanup completed successfully",
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Controller to delete telemetry readings for a specific sensorId.
+ * DELETE /api/telemetry/:sensorId
+ */
+const deleteBySensorId = async (req, res, next) => {
+  try {
+    const { sensorId } = req.params;
+    const { deviceId } = req.query;
+
+    const result = await telemetryService.deleteSensorTelemetry(sensorId, {
+      deviceId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Deleted telemetry readings for sensor '${result.sensorId}'`,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   ingestReading,
   ingestBulk,
@@ -455,4 +540,7 @@ module.exports = {
   streamTelemetry,
   getStreamMetrics,
   evaluateSensor,
+  exportData,
+  cleanupTelemetry,
+  deleteBySensorId,
 };
